@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import logging
+import os
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.routes import parse, pathway
+
+logger = logging.getLogger(__name__)
+
+app = FastAPI(title="SkillGrid API", version="1.0.0")
+
+frontend_url = os.getenv("FRONTEND_URL", "").strip()
+allowed_origins = ["http://localhost:3000"]
+if frontend_url and frontend_url not in allowed_origins:
+    allowed_origins.append(frontend_url)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(parse.router)
+app.include_router(pathway.router)
+
+
+@app.get("/health")
+def health_check() -> dict[str, str]:
+    return {"status": "ok", "service": "SkillGrid API"}
+
+
+@app.get("/")
+def root() -> dict[str, str]:
+    return {
+        "service": "SkillGrid API",
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    logger.info("SkillGrid API started")
