@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from dotenv import load_dotenv
-from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
 
@@ -12,34 +12,59 @@ load_dotenv()
 llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0.1)
 
 
-def _safe_invoke_json(
-    system_prompt: str,
-    human_prompt: str,
-    variables: dict[str, Any],
-    fallback: Any,
-) -> Any:
-    """Run an LLM JSON chain and return fallback on any parsing/runtime failure."""
-    parser = JsonOutputParser()
+def clean_llm_json(raw: str) -> str:
+    """Normalize raw LLM text into a likely valid JSON payload."""
+    cleaned = raw.strip()
+    cleaned = cleaned.replace("```json", "").replace("```JSON", "").replace("```", "")
+
+    first_obj = cleaned.find("{")
+    first_arr = cleaned.find("[")
+    starts = [idx for idx in (first_obj, first_arr) if idx != -1]
+    start_idx = min(starts) if starts else -1
+
+    last_obj = cleaned.rfind("}")
+    last_arr = cleaned.rfind("]")
+    end_idx = max(last_obj, last_arr)
+
+    if start_idx != -1 and end_idx != -1 and end_idx >= start_idx:
+        cleaned = cleaned[start_idx : end_idx + 1]
+
+    return cleaned.strip()
+
+
+def _render_human_prompt(template: str, variables: dict[str, Any]) -> str:
+    """Safely replace known placeholders without interpreting JSON braces."""
+    rendered = template
+    for key, value in variables.items():
+        placeholder = "{" + key + "}"
+        if isinstance(value, (dict, list)):
+            value_text = json.dumps(value, ensure_ascii=False, indent=2)
+        else:
+            value_text = str(value)
+        rendered = rendered.replace(placeholder, value_text)
+    return rendered
+
+
+def _invoke_raw_content(system_prompt: str, human_prompt: str, variables: dict[str, Any]) -> str:
     prompt = ChatPromptTemplate.from_messages(
         [
-            ("system", system_prompt),
-            (
-                "human",
-                "{human_prompt}\n\nReturn strict JSON only.\n{format_instructions}",
-            ),
+            ("system", "{system_prompt}"),
+            ("human", "{human_prompt}"),
         ]
     )
+    chain = prompt | llm
 
-    chain = prompt | llm | parser
-
-    try:
-        payload = {
-            "human_prompt": human_prompt.format(**variables),
-            "format_instructions": parser.get_format_instructions(),
-        }
-        return chain.invoke(payload)
-    except Exception:
-        return fallback
+    payload = {
+        "system_prompt": system_prompt,
+        "human_prompt": _render_human_prompt(human_prompt, variables),
+    }
+    response = chain.invoke(payload)
+    content = response.content
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(str(item) for item in content)
+    return str(content)
 
 
 def extract_skills_from_resume(resume_text: str) -> dict[str, Any]:
@@ -55,7 +80,9 @@ def extract_skills_from_resume(resume_text: str) -> dict[str, Any]:
 
     system_prompt = (
         "You are an expert HR analyst extracting candidate skills from resume text. "
-        "Normalize skill naming, infer likely categories, and keep output factual."
+        "Normalize skill naming, infer likely categories, and keep output factual. "
+        "You MUST respond with ONLY valid JSON, no markdown, no code blocks, no explanation. "
+        "Start your response with { and end with }"
     )
 
     human_prompt = """
@@ -80,13 +107,24 @@ Expected JSON shape:
 }
 """
 
-    result = _safe_invoke_json(
+    print("extract_skills_from_resume: invoking LLM")
+    raw = _invoke_raw_content(
         system_prompt=system_prompt,
         human_prompt=human_prompt,
         variables={"resume_text": resume_text},
-        fallback=fallback,
     )
-    return result if isinstance(result, dict) else fallback
+
+    try:
+        cleaned = clean_llm_json(raw)
+        result = json.loads(cleaned)
+        if not isinstance(result, dict):
+            raise ValueError("Expected JSON object for resume extraction output.")
+        print("extract_skills_from_resume: JSON parse succeeded")
+        return result
+    except Exception as exc:
+        print("extract_skills_from_resume: JSON parse failed")
+        print("LLM RAW OUTPUT:", raw)
+        raise ValueError("extract_skills_from_resume failed to parse valid JSON.") from exc
 
 
 def extract_requirements_from_jd(jd_text: str) -> dict[str, Any]:
@@ -101,7 +139,9 @@ def extract_requirements_from_jd(jd_text: str) -> dict[str, Any]:
 
     system_prompt = (
         "You are an expert technical recruiter extracting requirements from job descriptions. "
-        "Identify hard requirements vs optional preferences accurately."
+        "Identify hard requirements vs optional preferences accurately. "
+        "You MUST respond with ONLY valid JSON, no markdown, no code blocks, no explanation. "
+        "Start your response with { and end with }"
     )
 
     human_prompt = """
@@ -123,13 +163,24 @@ Expected JSON shape:
 }
 """
 
-    result = _safe_invoke_json(
+    print("extract_requirements_from_jd: invoking LLM")
+    raw = _invoke_raw_content(
         system_prompt=system_prompt,
         human_prompt=human_prompt,
         variables={"jd_text": jd_text},
-        fallback=fallback,
     )
-    return result if isinstance(result, dict) else fallback
+
+    try:
+        cleaned = clean_llm_json(raw)
+        result = json.loads(cleaned)
+        if not isinstance(result, dict):
+            raise ValueError("Expected JSON object for JD extraction output.")
+        print("extract_requirements_from_jd: JSON parse succeeded")
+        return result
+    except Exception as exc:
+        print("extract_requirements_from_jd: JSON parse failed")
+        print("LLM RAW OUTPUT:", raw)
+        raise ValueError("extract_requirements_from_jd failed to parse valid JSON.") from exc
 
 
 def generate_learning_modules(skill_gaps: list[dict[str, Any]], target_role: str) -> list[dict[str, Any]]:
@@ -140,7 +191,9 @@ def generate_learning_modules(skill_gaps: list[dict[str, Any]], target_role: str
 
     system_prompt = (
         "You are a senior L&D architect designing practical learning pathways for corporate onboarding. "
-        "Prefer trusted learning sources and realistic sequencing."
+        "Prefer trusted learning sources and realistic sequencing. "
+        "You MUST respond with ONLY valid JSON, no markdown, no code blocks, no explanation. "
+        "Return a JSON array of exactly 5-8 learning module objects. Array starts with [ and ends with ]"
     )
 
     human_prompt = """
@@ -162,16 +215,27 @@ Return a JSON array where each item follows:
 Requirements:
 - Suggest real-looking resources from Coursera, Udemy, or YouTube where possible.
 - Keep modules actionable and role-relevant.
+- Return 5-8 module objects only.
 """
 
-    result = _safe_invoke_json(
+    print("generate_learning_modules: invoking LLM")
+    raw = _invoke_raw_content(
         system_prompt=system_prompt,
         human_prompt=human_prompt,
         variables={"target_role": target_role, "skill_gaps": skill_gaps},
-        fallback=fallback,
     )
 
-    return result if isinstance(result, list) else fallback
+    try:
+        cleaned = clean_llm_json(raw)
+        result = json.loads(cleaned)
+        if not isinstance(result, list):
+            raise ValueError("Expected JSON array for learning modules output.")
+        print("generate_learning_modules: JSON parse succeeded")
+        return result
+    except Exception as exc:
+        print("generate_learning_modules: JSON parse failed")
+        print("LLM RAW OUTPUT:", raw)
+        raise ValueError("generate_learning_modules failed to parse valid JSON.") from exc
 
 
 def generate_reasoning_trace(
@@ -186,7 +250,8 @@ def generate_reasoning_trace(
 
     system_prompt = (
         "You are an AI learning strategist explaining recommendations to HR leaders. "
-        "Think through the evidence internally, then output concise, specific final statements only."
+        "Think through the evidence internally, then output concise, specific final statements only. "
+        "You MUST respond with ONLY valid JSON, no markdown, no code blocks, no explanation."
     )
 
     human_prompt = """
@@ -197,9 +262,11 @@ Constraints:
 - Each statement must explicitly reference the relevant skill gaps.
 - Focus on practical onboarding impact and sequencing.
 - Return a JSON array of strings only.
+- Start your response with [ and end with ]
 """
 
-    result = _safe_invoke_json(
+    print("generate_reasoning_trace: invoking LLM")
+    raw = _invoke_raw_content(
         system_prompt=system_prompt,
         human_prompt=human_prompt,
         variables={
@@ -207,10 +274,18 @@ Constraints:
             "skill_gaps": skill_gaps,
             "modules": modules,
         },
-        fallback=fallback,
     )
 
-    if not isinstance(result, list):
-        return fallback
-
-    return [item for item in result if isinstance(item, str)]
+    try:
+        cleaned = clean_llm_json(raw)
+        result = json.loads(cleaned)
+        if not isinstance(result, list):
+            raise ValueError("Expected JSON array for reasoning trace output.")
+        if not all(isinstance(item, str) for item in result):
+            raise ValueError("Reasoning trace output must be an array of strings.")
+        print("generate_reasoning_trace: JSON parse succeeded")
+        return result
+    except Exception as exc:
+        print("generate_reasoning_trace: JSON parse failed")
+        print("LLM RAW OUTPUT:", raw)
+        raise ValueError("generate_reasoning_trace failed to parse valid JSON.") from exc

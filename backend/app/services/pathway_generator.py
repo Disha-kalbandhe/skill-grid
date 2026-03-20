@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 from uuid import uuid4
 
 from app.models.schemas import LearningModule, LearningPathway, ModuleType, SkillGap
@@ -58,6 +59,36 @@ def _build_basic_modules_from_gaps(skill_gaps: list[SkillGap], target_role: str)
     return fallback_modules
 
 
+def _build_llm_failure_modules(skill_gaps: list[SkillGap]) -> list[LearningModule]:
+    fallback_modules: list[LearningModule] = []
+
+    for gap in skill_gaps[:5]:
+        required_level = (
+            gap.required_level.value
+            if hasattr(gap.required_level, "value")
+            else str(gap.required_level)
+        )
+        is_high_priority = str(gap.priority).lower() == "high"
+        search_query = gap.skill.name.replace(" ", "+")
+
+        fallback_modules.append(
+            LearningModule(
+                title=f"Learn {gap.skill.name}",
+                description=(
+                    f"Build {required_level} proficiency in {gap.skill.name} "
+                    "to meet role requirements"
+                ),
+                duration_hours=10.0 if is_high_priority else 5.0,
+                skills_covered=[gap.skill],
+                prerequisites=[],
+                resource_url=f"https://www.coursera.org/search?query={search_query}",
+                module_type=ModuleType.ARTICLE,
+            )
+        )
+
+    return fallback_modules
+
+
 def _parse_llm_modules(
     llm_modules: list[dict],
     ordered_skill_gaps: list[SkillGap],
@@ -105,34 +136,46 @@ def _parse_llm_modules(
 
 
 def generate_adaptive_pathway(
-    candidate_skills: list[dict],
-    required_skills: list[dict],
+    candidate_data: dict[str, Any],
+    jd_data: dict[str, Any],
     target_role: str,
-    candidate_name: str,
 ) -> LearningPathway:
+    print(f"Extracted candidate skills: {candidate_data}")
+    print(f"Extracted JD requirements: {jd_data}")
+
+    candidate_skills = candidate_data.get("skills", [])
+    required_skills = jd_data.get("required_skills", [])
+
+    if not candidate_skills:
+        raise ValueError("Resume skill extraction returned empty - check LLM response")
+    if not required_skills:
+        raise ValueError("JD skill extraction returned empty - check LLM response")
+
+    actual_candidate_name = candidate_data.get("candidate_name", "Candidate")
+    actual_target_role = jd_data.get("job_title", target_role) or target_role
+
+    raw_gaps = gap_analyzer.analyze_gaps(candidate_skills, required_skills)
+    filtered_gaps = [gap for gap in raw_gaps if gap.gap_score > 0.05]
+    ordered_gaps = _order_gaps_by_graph(filtered_gaps)
+
+    ordered_gap_payload = [
+        {
+            "skill": gap.skill.name,
+            "category": gap.skill.category,
+            "current_level": str(gap.current_level),
+            "required_level": str(gap.required_level),
+            "gap_score": gap.gap_score,
+            "priority": str(gap.priority),
+        }
+        for gap in ordered_gaps
+    ]
+
     try:
-        raw_gaps = gap_analyzer.analyze_gaps(candidate_skills, required_skills)
-        filtered_gaps = [gap for gap in raw_gaps if gap.gap_score > 0.05]
-
-        ordered_gaps = _order_gaps_by_graph(filtered_gaps)
-        ordered_gap_payload = [
-            {
-                "skill": gap.skill.name,
-                "category": gap.skill.category,
-                "current_level": str(gap.current_level),
-                "required_level": str(gap.required_level),
-                "gap_score": gap.gap_score,
-                "priority": str(gap.priority),
-            }
-            for gap in ordered_gaps
-        ]
-
         llm_module_payload = llm_service.generate_learning_modules(
             skill_gaps=ordered_gap_payload,
-            target_role=target_role,
+            target_role=actual_target_role,
         )
-
-        modules = _parse_llm_modules(llm_module_payload, ordered_gaps, target_role)
+        modules = _parse_llm_modules(llm_module_payload, ordered_gaps, actual_target_role)
 
         module_payload_for_trace = [
             {
@@ -147,40 +190,29 @@ def generate_adaptive_pathway(
         reasoning_trace = llm_service.generate_reasoning_trace(
             skill_gaps=ordered_gap_payload,
             modules=module_payload_for_trace,
-            target_role=target_role,
-        )
-
-        if not reasoning_trace:
-            reasoning_trace = [
-                f"Prioritized {gap.skill.name} because the gap score is {gap.gap_score:.2f} and impacts {target_role}."
-                for gap in ordered_gaps[:7]
-            ]
-
-        estimated_total_hours = sum(module.duration_hours for module in modules)
-
-        return LearningPathway(
-            session_id=uuid4(),
-            candidate_name=candidate_name,
-            target_role=target_role,
-            skill_gaps=ordered_gaps,
-            modules=modules,
-            estimated_total_hours=estimated_total_hours,
-            reasoning_trace=reasoning_trace,
+            target_role=actual_target_role,
         )
     except Exception:
-        logger.exception("Pathway generation failed; returning conservative fallback pathway")
+        logger.exception("LLM module generation failed; using deterministic fallback modules")
+        modules = _build_llm_failure_modules(ordered_gaps)
+        reasoning_trace = [
+            "Fallback modules were generated from skill gaps due to temporary AI module generation issues."
+        ]
 
-        fallback_gaps = [gap for gap in gap_analyzer.analyze_gaps(candidate_skills, required_skills) if gap.gap_score > 0.05]
-        fallback_modules = _build_basic_modules_from_gaps(fallback_gaps, target_role)
+    if not reasoning_trace:
+        reasoning_trace = [
+            f"Prioritized {gap.skill.name} because the gap score is {gap.gap_score:.2f} and impacts {actual_target_role}."
+            for gap in ordered_gaps[:7]
+        ]
 
-        return LearningPathway(
-            session_id=uuid4(),
-            candidate_name=candidate_name,
-            target_role=target_role,
-            skill_gaps=fallback_gaps,
-            modules=fallback_modules,
-            estimated_total_hours=sum(module.duration_hours for module in fallback_modules),
-            reasoning_trace=[
-                "Fallback pathway generated due to temporary AI service unavailability."
-            ],
-        )
+    estimated_total_hours = sum(module.duration_hours for module in modules)
+
+    return LearningPathway(
+        session_id=uuid4(),
+        candidate_name=actual_candidate_name,
+        target_role=actual_target_role,
+        skill_gaps=ordered_gaps,
+        modules=modules,
+        estimated_total_hours=estimated_total_hours,
+        reasoning_trace=reasoning_trace,
+    )

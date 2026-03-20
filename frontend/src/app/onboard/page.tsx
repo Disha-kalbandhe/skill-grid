@@ -77,9 +77,22 @@ export default function OnboardPage() {
         jdTab === "upload" ? (jdFile ?? undefined) : undefined,
         jdTab === "paste" ? jdText.trim() : undefined,
       );
+      console.log("Analyze response:", response);
 
-      const sessionId = response.pathway.sessionId;
-      router.push(`/pathway/${sessionId}`);
+      if (!response.success || !response.pathway) {
+        toast.error(response.error || "Analysis failed. Please try again.");
+        return;
+      }
+
+      const sessionId =
+        (response.pathway as { session_id?: string }).session_id ??
+        response.pathway.sessionId;
+
+      sessionStorage.setItem(
+        `pathway_${sessionId}`,
+        JSON.stringify(response.pathway),
+      );
+      router.push("/pathway/" + sessionId);
     } catch (error) {
       const message =
         error instanceof Error

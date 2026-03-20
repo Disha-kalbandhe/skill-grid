@@ -310,12 +310,27 @@ export default function PathwayPage() {
       try {
         setIsLoading(true);
         setError(null);
+        const storageKey = `pathway_${sessionId}`;
+        const cachedPathwayRaw = sessionStorage.getItem(storageKey);
+
+        if (cachedPathwayRaw) {
+          const cachedPathway = JSON.parse(cachedPathwayRaw) as LearningPathway;
+
+          if (!mounted) return;
+
+          setPathway(cachedPathway);
+          setSelectedModule(cachedPathway.modules[0] ?? null);
+          console.log("Pathway data loaded:", cachedPathway);
+          return;
+        }
+
         const response = await getPathway(sessionId);
 
         if (!mounted) return;
 
         setPathway(response);
         setSelectedModule(response.modules[0] ?? null);
+        console.log("Pathway data loaded:", response);
       } catch (err) {
         if (!mounted) return;
 
@@ -335,6 +350,23 @@ export default function PathwayPage() {
       mounted = false;
     };
   }, [sessionId]);
+
+  const shouldShowWarningBanner = useMemo(() => {
+    if (!pathway) return false;
+
+    const candidateName =
+      (pathway as LearningPathway & { candidate_name?: string })
+        .candidate_name ?? pathway.candidateName;
+    const targetRole =
+      (pathway as LearningPathway & { target_role?: string }).target_role ??
+      pathway.targetRole;
+
+    return (
+      pathway.modules.length === 0 ||
+      candidateName === "Candidate" ||
+      targetRole === "Target Role"
+    );
+  }, [pathway]);
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100">
@@ -360,6 +392,15 @@ export default function PathwayPage() {
           </Card>
         ) : pathway ? (
           <div className="space-y-6">
+            {shouldShowWarningBanner ? (
+              <Card className="border border-yellow-400/50 bg-yellow-500/10">
+                <CardContent className="py-4 text-sm font-medium text-yellow-100">
+                  ⚠️ No modules were generated. The AI may have encountered an
+                  issue parsing your documents. Please try again.
+                </CardContent>
+              </Card>
+            ) : null}
+
             <Card className="border border-indigo-200/20 bg-slate-900/65 backdrop-blur">
               <CardHeader className="space-y-3">
                 <CardTitle className="text-2xl text-slate-100">

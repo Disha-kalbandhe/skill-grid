@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import traceback
+
 from fastapi import APIRouter, File, Form, UploadFile
 
 from app.models.schemas import AnalysisResponse
@@ -49,17 +51,24 @@ async def analyze_documents(
 			)
 
 		resume_profile = llm_service.extract_skills_from_resume(resume_text)
+		print(f"Extracted candidate skills: {resume_profile}")
 		jd_requirements = llm_service.extract_requirements_from_jd(jd_input_text)
+		print(f"Extracted JD requirements: {jd_requirements}")
 
 		pathway = pathway_generator.generate_adaptive_pathway(
-			candidate_skills=resume_profile.get("skills", []),
-			required_skills=jd_requirements.get("required_skills", []),
-			target_role=jd_requirements.get("job_title") or "Target Role",
-			candidate_name=resume_profile.get("candidate_name") or "Candidate",
+			candidate_data=resume_profile,
+			jd_data=jd_requirements,
+			target_role="Target Role",
+		)
+
+		print(
+			f"Generated pathway: {pathway.session_id}, modules: {len(pathway.modules)}, gaps: {len(pathway.skill_gaps)}"
 		)
 
 		save_pathway(pathway)
 
 		return AnalysisResponse(success=True, pathway=pathway)
-	except Exception as exc:
-		return AnalysisResponse(success=False, error=str(exc))
+	except Exception as e:
+		print(f"ANALYZE ERROR: {str(e)}")
+		traceback.print_exc()
+		return AnalysisResponse(success=False, error=str(e))

@@ -45,5 +45,17 @@ def root() -> dict[str, str]:
 
 
 @app.on_event("startup")
+async def validate_config() -> None:
+    from app.core.config import settings
+
+    if not settings.GROQ_API_KEY or settings.GROQ_API_KEY == "your_groq_api_key_here":
+        print("❌ ERROR: GROQ_API_KEY is not set! LLM calls will fail.")
+        print("Get your free key at: https://console.groq.com")
+    else:
+        print(f"✅ GROQ_API_KEY loaded: {settings.GROQ_API_KEY[:8]}...")
+    print(f"✅ Frontend URL: {settings.FRONTEND_URL}")
+
+
+@app.on_event("startup")
 def on_startup() -> None:
     logger.info("SkillGrid API started")
