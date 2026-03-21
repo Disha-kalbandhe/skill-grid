@@ -43,6 +43,10 @@ export interface LearningPathway {
   modules: LearningModule[];
   estimatedDuration: number;
   reasoningTrace: string[];
+  compatibility_score?: number;
+  matched_skills?: string[];
+  missing_skills?: string[];
+  total_required_skills?: number;
   createdAt: string;
 }
 

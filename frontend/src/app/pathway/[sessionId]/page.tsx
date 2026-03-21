@@ -3,15 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import {
-  Background,
-  Controls,
-  type Edge,
-  MarkerType,
-  MiniMap,
-  ReactFlow,
-  type Node,
-} from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
   AlertTriangle,
@@ -20,17 +11,15 @@ import {
   BarChart2,
   Clock3,
   Download,
-  GitBranch,
   Layers3,
 } from "lucide-react";
 
 import { getPathway } from "@/lib/api";
-import type {
-  LearningModule,
-  LearningPathway,
-  PriorityLevel,
-  SkillGap,
-} from "@/types";
+import type { LearningModule, LearningPathway, SkillGap } from "@/types";
+import CompatibilityScore from "@/components/CompatibilityScore";
+import InteractivePathway from "@/components/InteractivePathway";
+import SkillGapCard from "@/components/SkillGapCard";
+import ModuleDetailCard from "@/components/ModuleDetailCard";
 import {
   Accordion,
   AccordionContent,
@@ -44,209 +33,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-
-const priorityMeta: Record<
-  PriorityLevel,
-  { label: string; graph: string; bar: string; badge: string }
-> = {
-  high: {
-    label: "High",
-    graph: "#ef4444",
-    bar: "[&_[data-slot=progress-indicator]]:bg-red-500",
-    badge: "bg-red-50 text-red-700 border-red-200",
-  },
-  medium: {
-    label: "Medium",
-    graph: "#eab308",
-    bar: "[&_[data-slot=progress-indicator]]:bg-yellow-500",
-    badge: "bg-yellow-50 text-yellow-700 border-yellow-200",
-  },
-  low: {
-    label: "Low",
-    graph: "#22c55e",
-    bar: "[&_[data-slot=progress-indicator]]:bg-green-500",
-    badge: "bg-green-50 text-green-700 border-green-200",
-  },
-};
-
-function getModulePriority(
-  module: LearningModule,
-  skillGaps: SkillGap[],
-): PriorityLevel {
-  const matched = module.skillsCovered
-    .map((skill) =>
-      skillGaps.find(
-        (gap) =>
-          gap.skill.id === skill.id ||
-          gap.skill.name.toLowerCase() === skill.name.toLowerCase(),
-      ),
-    )
-    .filter(Boolean) as SkillGap[];
-
-  if (matched.some((gap) => gap.priority === "high")) return "high";
-  if (matched.some((gap) => gap.priority === "medium")) return "medium";
-  return "low";
-}
-
-function SkillGapCard({ skillGaps }: { skillGaps: SkillGap[] }) {
-  return (
-    <div className="space-y-4">
-      {skillGaps.length === 0 ? (
-        <p className="text-sm text-slate-500">
-          No skill gaps were found for this pathway.
-        </p>
-      ) : (
-        skillGaps.map((gap) => {
-          const percentage = Math.round(gap.gapScore * 100);
-          const priority = priorityMeta[gap.priority];
-
-          return (
-            <div
-              key={`${gap.skill.id}-${gap.priority}`}
-              className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 transition-all duration-200 hover:bg-slate-50"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium text-slate-900">
-                  {gap.skill.name}
-                </p>
-                <span
-                  className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${priority.badge}`}
-                >
-                  {priority.label}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>
-                  {gap.currentLevel} to {gap.requiredLevel}
-                </span>
-                <span>{percentage}% gap</span>
-              </div>
-              <Progress
-                value={percentage}
-                className={`h-2 bg-slate-200 ${priority.bar}`}
-              />
-            </div>
-          );
-        })
-      )}
-    </div>
-  );
-}
-
-function PathwayGraph({
-  modules,
-  skillGaps,
-  onModuleSelect,
-}: {
-  modules: LearningModule[];
-  skillGaps: SkillGap[];
-  onModuleSelect: (module: LearningModule | null) => void;
-}) {
-  const nodes = useMemo<Node[]>(() => {
-    return modules.map((module, index) => {
-      const priority = getModulePriority(module, skillGaps);
-      const color = priorityMeta[priority].graph;
-
-      return {
-        id: module.id,
-        data: {
-          label: (
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-slate-900">
-                {module.title}
-              </p>
-              <p className="text-xs text-slate-500">{module.duration}h</p>
-            </div>
-          ),
-        },
-        position: {
-          x: index * 280,
-          y: index % 2 === 0 ? 0 : 120,
-        },
-        style: {
-          width: 240,
-          borderRadius: 12,
-          border: `1px solid ${color}`,
-          background: "#ffffff",
-          color: "#0f172a",
-          boxShadow: "0 1px 2px rgba(15, 23, 42, 0.08)",
-        },
-      };
-    });
-  }, [modules, skillGaps]);
-
-  const edges = useMemo<Edge[]>(() => {
-    return modules.slice(0, -1).map((module, index) => {
-      const priority = getModulePriority(module, skillGaps);
-      const color = priorityMeta[priority].graph;
-
-      return {
-        id: `e-${module.id}-${modules[index + 1]?.id}`,
-        source: module.id,
-        target: modules[index + 1]?.id ?? "",
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          width: 20,
-          height: 20,
-          color,
-        },
-        style: {
-          stroke: color,
-          strokeWidth: 2,
-        },
-      };
-    });
-  }, [modules, skillGaps]);
-
-  return (
-    <Card className="border border-slate-200 bg-white shadow-sm ring-1 ring-slate-100 transition-all duration-200 hover:shadow-md">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-slate-900">
-          <span className="rounded-lg bg-indigo-100 p-2 text-indigo-600">
-            <GitBranch className="h-5 w-5" />
-          </span>
-          Learning Pathway
-        </CardTitle>
-        <CardDescription className="text-slate-500">
-          Sequenced by AI based on skill dependencies.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="h-107.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-linear-to-br from-slate-50 to-indigo-50/20 ring-1 ring-slate-100">
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            fitView
-            fitViewOptions={{ padding: 0.2 }}
-            onNodeClick={(_, node) => {
-              const selectedItem =
-                modules.find((item) => item.id === node.id) ?? null;
-              onModuleSelect(selectedItem);
-            }}
-            proOptions={{ hideAttribution: true }}
-          >
-            <MiniMap
-              pannable
-              zoomable
-              nodeColor={(node) => {
-                const selectedItem = modules.find(
-                  (item) => item.id === node.id,
-                );
-                if (!selectedItem) return "#64748b";
-                return priorityMeta[getModulePriority(selectedItem, skillGaps)]
-                  .graph;
-              }}
-              className="rounded-xl border border-slate-200 bg-white! shadow-md"
-            />
-            <Controls className="rounded-xl border border-slate-200 bg-white! text-slate-700! shadow-sm" />
-            <Background color="#e2e8f0" gap={22} size={1} />
-          </ReactFlow>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
 
 function ReasoningTrace({ reasoningTrace }: { reasoningTrace: string[] }) {
   return (
@@ -604,18 +390,56 @@ export default function PathwayPage() {
               </CardContent>
             </Card>
 
-            <div className="mx-8 mt-4 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
-              <div className="space-y-6">
-                <PathwayGraph
+            <div className="mx-8 mt-4 grid gap-6 lg:grid-cols-5">
+              <div className="space-y-6 lg:col-span-3">
+                <InteractivePathway
+                  key={sessionId ?? "default"}
                   modules={pathway.modules}
-                  skillGaps={pathway.skillGaps}
-                  onModuleSelect={setSelectedModule}
+                  onModuleSelect={(module) => setSelectedModule(module)}
+                  storageKey={
+                    sessionId
+                      ? `skillgrid_completed_${sessionId}`
+                      : "skillgrid_completed"
+                  }
                 />
                 <ReasoningTrace reasoningTrace={pathway.reasoningTrace} />
               </div>
 
-              <aside className="xl:sticky xl:top-6 xl:h-fit">
+              <aside className="space-y-6 lg:col-span-2 lg:sticky lg:top-6 lg:h-fit">
                 <div className="space-y-6">
+                  <CompatibilityScore
+                    score={pathway.compatibility_score ?? 0}
+                    label={
+                      (pathway.compatibility_score ?? 0) >= 75
+                        ? "Strong Match"
+                        : (pathway.compatibility_score ?? 0) >= 55
+                          ? "Good Fit"
+                          : (pathway.compatibility_score ?? 0) >= 35
+                            ? "Needs Work"
+                            : "Major Gap"
+                    }
+                    color={
+                      (pathway.compatibility_score ?? 0) >= 75
+                        ? "emerald"
+                        : (pathway.compatibility_score ?? 0) >= 55
+                          ? "indigo"
+                          : (pathway.compatibility_score ?? 0) >= 35
+                            ? "amber"
+                            : "red"
+                    }
+                    matchedSkills={pathway.matched_skills ?? []}
+                    missingSkills={pathway.missing_skills ?? []}
+                    totalRequired={pathway.total_required_skills ?? 0}
+                    candidateName={
+                      (pathway as LearningPathway & { candidate_name?: string })
+                        .candidate_name ?? pathway.candidateName
+                    }
+                    targetRole={
+                      (pathway as LearningPathway & { target_role?: string })
+                        .target_role ?? pathway.targetRole
+                    }
+                  />
+
                   <Card
                     id="module-details"
                     className="border border-slate-200 bg-white shadow-sm ring-1 ring-slate-100 transition-all duration-200 hover:shadow-md"
@@ -646,80 +470,7 @@ export default function PathwayPage() {
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
-                      {selectedModule ? (
-                        <div className="space-y-4 text-sm">
-                          <div>
-                            <p className="font-semibold text-slate-900">
-                              {selectedModule.title}
-                            </p>
-                            <p className="mt-1 text-slate-600">
-                              {selectedModule.description}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                            <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
-                              Type
-                            </p>
-                            <p className="mt-1 text-slate-800">
-                              {selectedModule.moduleType}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                            <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
-                              Duration
-                            </p>
-                            <p className="mt-1 text-slate-800">
-                              {selectedModule.duration} hours
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                            <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
-                              Skills Covered
-                            </p>
-                            <ul className="mt-2 space-y-1 text-slate-700">
-                              {selectedModule.skillsCovered.length === 0 ? (
-                                <li className="text-slate-400">
-                                  No mapped skills
-                                </li>
-                              ) : (
-                                selectedModule.skillsCovered.map((skill) => (
-                                  <li key={skill.id}>• {skill.name}</li>
-                                ))
-                              )}
-                            </ul>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                            <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
-                              Prerequisites
-                            </p>
-                            <ul className="mt-2 space-y-1 text-slate-700">
-                              {selectedModule.prerequisites.length === 0 ? (
-                                <li className="text-slate-400">
-                                  No prerequisites
-                                </li>
-                              ) : (
-                                selectedModule.prerequisites.map(
-                                  (item, index) => (
-                                    <li key={`${item}-${index}`}>• {item}</li>
-                                  ),
-                                )
-                              )}
-                            </ul>
-                          </div>
-                          <a
-                            href={selectedModule.resourceUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex text-sm font-semibold text-indigo-600 underline-offset-4 transition-all duration-200 hover:text-indigo-700 hover:underline"
-                          >
-                            Open Learning Resource
-                          </a>
-                        </div>
-                      ) : (
-                        <p className="text-sm text-slate-500">
-                          Select a module node to view details.
-                        </p>
-                      )}
+                      <ModuleDetailCard module={selectedModule} />
                     </CardContent>
                   </Card>
                 </div>

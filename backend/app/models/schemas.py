@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Optional
+from typing import Any, List, Literal, Optional
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -62,6 +62,20 @@ class LearningModule(BaseModel):
     module_type: ModuleType
 
 
+class CompatibilityBreakdown(BaseModel):
+    overall_score: float = Field(ge=0.0, le=100.0)
+    strong_matches: List[str] = Field(default_factory=list)
+    partial_matches: List[str] = Field(default_factory=list)
+    missing_skills: List[str] = Field(default_factory=list)
+    readiness_label: Literal[
+        "Strong Match",
+        "Good Fit",
+        "Needs Work",
+        "Major Gap",
+    ]
+    readiness_color: Literal["emerald", "indigo", "amber", "red"]
+
+
 class LearningPathway(BaseModel):
     model_config = ConfigDict(use_enum_values=True)
 
@@ -72,6 +86,11 @@ class LearningPathway(BaseModel):
     modules: list[LearningModule]
     estimated_total_hours: float
     reasoning_trace: list[str]
+    compatibility_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    matched_skills: List[str] = Field(default_factory=list)
+    missing_skills: List[str] = Field(default_factory=list)
+    total_required_skills: int = Field(default=0, ge=0)
+    compatibility_breakdown: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

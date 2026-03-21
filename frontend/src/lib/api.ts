@@ -37,6 +37,10 @@ type BackendLearningPathway = {
   modules: BackendLearningModule[];
   estimated_total_hours: number;
   reasoning_trace: string[];
+  compatibility_score?: number;
+  matched_skills?: string[];
+  missing_skills?: string[];
+  total_required_skills?: number;
   created_at: string;
 };
 
@@ -82,6 +86,10 @@ function mapPathway(pathway: BackendLearningPathway): LearningPathway {
     })),
     estimatedDuration: pathway.estimated_total_hours,
     reasoningTrace: pathway.reasoning_trace,
+    compatibility_score: pathway.compatibility_score ?? 0,
+    matched_skills: pathway.matched_skills ?? [],
+    missing_skills: pathway.missing_skills ?? [],
+    total_required_skills: pathway.total_required_skills ?? 0,
     createdAt: pathway.created_at,
   };
 }
