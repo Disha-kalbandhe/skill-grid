@@ -34,6 +34,12 @@ def health_check() -> dict[str, str]:
     return {"status": "ok", "service": "SkillGrid API"}
 
 
+# Add this route to prevent cold start issues on Render free tier
+@app.get("/ping")
+async def ping():
+    return {"status": "alive", "service": "SkillGrid API"}
+
+
 @app.get("/")
 def root() -> dict[str, str]:
     return {
