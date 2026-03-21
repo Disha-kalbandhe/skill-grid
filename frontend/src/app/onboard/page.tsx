@@ -62,8 +62,12 @@ export default function OnboardPage() {
       }
 
       setError(response.error || "Analysis failed. Please try again.");
-    } catch {
-      setError("Network error. Is the backend running?");
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Network error. Is the backend running?";
+      setError(message);
     } finally {
       setIsLoading(false);
     }
