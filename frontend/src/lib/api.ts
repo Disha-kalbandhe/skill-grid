@@ -95,7 +95,11 @@ function mapPathway(pathway: BackendLearningPathway): LearningPathway {
 }
 
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000",
+  baseURL:
+    process.env.NEXT_PUBLIC_API_URL ||
+    (process.env.NODE_ENV === "development"
+      ? "http://localhost:8000"
+      : "https://skillgrid-backend.onrender.com"),
   headers: {
     "Content-Type": "application/json",
   },
