@@ -41,21 +41,21 @@ const moduleTypeIconMap: Record<ModuleType, LucideIcon> = {
 
 const priorityAccent: Record<
   ModuleNodeData["priority"],
-  { color: string; ring: string; label: string }
+  { color: string; leftBar: string; label: string }
 > = {
   high: {
-    color: "#ef4444",
-    ring: "shadow-[0_0_0_1px_rgba(239,68,68,0.5),0_10px_20px_rgba(239,68,68,0.18)]",
+    color: "#f43f5e",
+    leftBar: "bg-gradient-to-b from-red-400 to-rose-500",
     label: "High",
   },
   medium: {
-    color: "#eab308",
-    ring: "shadow-[0_0_0_1px_rgba(234,179,8,0.5),0_10px_20px_rgba(234,179,8,0.18)]",
+    color: "#f59e0b",
+    leftBar: "bg-gradient-to-b from-amber-400 to-orange-400",
     label: "Medium",
   },
   low: {
     color: "#22c55e",
-    ring: "shadow-[0_0_0_1px_rgba(34,197,94,0.5),0_10px_20px_rgba(34,197,94,0.18)]",
+    leftBar: "bg-gradient-to-b from-emerald-400 to-green-500",
     label: "Low",
   },
 };
@@ -85,30 +85,44 @@ function priorityFromSkills(
 
 const ModuleNodeCard = memo(function ModuleNodeCard({
   data,
+  selected,
 }: NodeProps<ModuleGraphNode>) {
   const Icon = moduleTypeIconMap[data.learningModule.moduleType];
   const accent = priorityAccent[data.priority];
+  const moduleTypeColors: Record<ModuleType, string> = {
+    video: "bg-purple-100 text-purple-700",
+    article: "bg-blue-100 text-blue-700",
+    project: "bg-amber-100 text-amber-700",
+    quiz: "bg-emerald-100 text-emerald-700",
+  };
 
   return (
     <div
-      className={`relative h-full w-full overflow-hidden rounded-xl border border-indigo-400/70 bg-neutral-950 text-slate-100 ${accent.ring}`}
+      className={`relative h-full w-full overflow-hidden rounded-xl border-2 border-slate-200 bg-white px-4 py-3 text-slate-900 shadow-md transition-all duration-200 hover:border-indigo-300 hover:shadow-lg ${
+        selected
+          ? "border-indigo-500 shadow-lg shadow-indigo-200 ring-2 ring-indigo-200"
+          : ""
+      }`}
     >
       <div
-        className="absolute inset-y-0 left-0 w-1.5"
-        style={{ backgroundColor: accent.color }}
+        className={`absolute inset-y-0 left-0 w-1 rounded-l-xl ${accent.leftBar}`}
       />
-      <div className="flex h-full flex-col justify-between px-3 py-2.5">
+      <div className="flex h-full flex-col justify-between">
         <div className="flex items-start justify-between gap-2">
-          <p className="line-clamp-2 text-sm font-semibold leading-tight">
+          <p className="line-clamp-2 text-sm font-bold leading-snug text-slate-900">
             {data.learningModule.title}
           </p>
-          <Icon className="h-4 w-4 shrink-0 text-indigo-200" />
+          <span
+            className={`rounded-md p-1.5 ${moduleTypeColors[data.learningModule.moduleType]}`}
+          >
+            <Icon className="h-3.5 w-3.5 shrink-0" />
+          </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="rounded-md border border-indigo-300/40 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-100">
+          <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
             {data.learningModule.duration}h
           </span>
-          <span className="text-[11px] font-medium text-slate-300">
+          <span className="text-[11px] font-medium text-slate-500">
             {accent.label}
           </span>
         </div>
@@ -141,7 +155,7 @@ export default function PathwayGraph({
           y: index % 2 === 0 ? 40 : 170,
         },
         style: {
-          width: 200,
+          width: 210,
           height: 80,
         },
       };
@@ -159,18 +173,20 @@ export default function PathwayGraph({
         target: nextModule.id,
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: priorityAccent[priority].color,
+          color: "#6366f1",
         },
         style: {
-          stroke: priorityAccent[priority].color,
+          stroke: "#6366f1",
           strokeWidth: 2,
         },
+        type: "smoothstep",
+        animated: false,
       };
     });
   }, [modules]);
 
   return (
-    <div className="h-130 w-full overflow-hidden rounded-2xl border border-indigo-400/30 bg-[#0f0f0f]">
+    <div className="h-130 w-full overflow-hidden rounded-2xl border border-slate-200 bg-linear-to-br from-slate-50 to-indigo-50/40 ring-1 ring-indigo-100 shadow-sm">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -188,20 +204,20 @@ export default function PathwayGraph({
         <MiniMap
           pannable
           zoomable
-          maskColor="rgba(15, 15, 15, 0.45)"
-          className="bg-neutral-950!"
+          maskColor="rgba(248, 250, 252, 0.45)"
+          className="rounded-xl border border-slate-200 bg-white! shadow-md"
           nodeColor={(node) => {
             const priority = (node.data as ModuleNodeData | undefined)
               ?.priority;
             return priority ? priorityAccent[priority].color : "#6366f1";
           }}
         />
-        <Controls className="bg-neutral-950! text-slate-100!" />
+        <Controls className="rounded-xl border border-slate-200 bg-white! text-slate-700! shadow-sm" />
         <Background
           variant={BackgroundVariant.Dots}
           gap={18}
           size={1.2}
-          color="#3f3f46"
+          color="#cbd5e1"
         />
       </ReactFlow>
     </div>

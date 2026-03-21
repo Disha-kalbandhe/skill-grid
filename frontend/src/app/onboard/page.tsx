@@ -1,282 +1,326 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
-import { FileText, Loader2, UploadCloud } from "lucide-react";
+import Navbar, { PageLayout } from "@/components/Navbar";
+import { useState, useCallback } from "react";
 import { useDropzone } from "react-dropzone";
-import { toast, Toaster } from "sonner";
-
+import { useRouter } from "next/navigation";
 import { analyzeDocuments } from "@/lib/api";
-import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
-
-function formatFileSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
+  Upload,
+  FileText,
+  Briefcase,
+  ChevronRight,
+  X,
+  CheckCircle,
+  Loader2,
+  AlertCircle,
+  ShieldCheck,
+} from "lucide-react";
 
 export default function OnboardPage() {
   const router = useRouter();
 
   const [resumeFile, setResumeFile] = useState<File | null>(null);
-  const [jdTab, setJdTab] = useState<"upload" | "paste">("upload");
   const [jdFile, setJdFile] = useState<File | null>(null);
   const [jdText, setJdText] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [activeTab, setActiveTab] = useState<"upload" | "paste">("paste");
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const acceptedResumeTypes = useMemo(
-    () => ({
-      "application/pdf": [".pdf"],
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-        [".docx"],
-      "application/msword": [".doc"],
-    }),
-    [],
-  );
-
-  const { getRootProps, getInputProps, isDragActive, isDragReject } =
-    useDropzone({
-      accept: acceptedResumeTypes,
-      maxFiles: 1,
-      multiple: false,
-      onDropAccepted: (files) => {
-        setResumeFile(files[0] ?? null);
-      },
-      onDropRejected: () => {
-        toast.error("Please upload a valid PDF or DOCX resume file.");
-      },
-    });
-
-  async function onAnalyzeSkills() {
+  const handleSubmit = useCallback(async () => {
     if (!resumeFile) {
-      toast.error("Please upload a resume before analyzing.");
+      setError("Please upload your resume");
       return;
     }
 
-    const hasJdInput =
-      jdTab === "upload" ? Boolean(jdFile) : Boolean(jdText.trim());
-    if (!hasJdInput) {
-      toast.error("Please upload a JD file or paste JD text.");
+    if (!jdText.trim() && !jdFile) {
+      setError("Please provide a job description");
       return;
     }
 
     try {
-      setIsSubmitting(true);
+      setIsLoading(true);
+      setError(null);
+
       const response = await analyzeDocuments(
         resumeFile,
-        jdTab === "upload" ? (jdFile ?? undefined) : undefined,
-        jdTab === "paste" ? jdText.trim() : undefined,
+        jdFile || undefined,
+        jdText || undefined,
       );
-      console.log("Analyze response:", response);
 
-      if (!response.success || !response.pathway) {
-        toast.error(response.error || "Analysis failed. Please try again.");
+      if (response.success && response.pathway) {
+        const sessionId =
+          (response.pathway as { session_id?: string; sessionId?: string })
+            .session_id ?? response.pathway.sessionId;
+
+        sessionStorage.setItem(
+          `pathway_${sessionId}`,
+          JSON.stringify(response.pathway),
+        );
+        router.push("/pathway/" + sessionId);
         return;
       }
 
-      const sessionId =
-        (response.pathway as { session_id?: string }).session_id ??
-        response.pathway.sessionId;
-
-      sessionStorage.setItem(
-        `pathway_${sessionId}`,
-        JSON.stringify(response.pathway),
-      );
-      router.push("/pathway/" + sessionId);
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Unable to analyze the documents. Please try again.";
-      toast.error(message);
+      setError(response.error || "Analysis failed. Please try again.");
+    } catch {
+      setError("Network error. Is the backend running?");
     } finally {
-      setIsSubmitting(false);
+      setIsLoading(false);
     }
-  }
+  }, [resumeFile, jdFile, jdText, router]);
+
+  const onResumeDrop = useCallback((acceptedFiles: File[]) => {
+    setResumeFile(acceptedFiles[0] ?? null);
+    setError(null);
+  }, []);
+
+  const {
+    getRootProps: getResumeRootProps,
+    getInputProps: getResumeInputProps,
+    isDragActive: isResumeDragActive,
+  } = useDropzone({
+    onDrop: onResumeDrop,
+    accept: {
+      "application/pdf": [".pdf"],
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        [".docx"],
+    },
+    maxFiles: 1,
+    multiple: false,
+    maxSize: 10 * 1024 * 1024,
+    onDropRejected: () => {
+      setError("Resume must be a PDF or DOCX file up to 10MB.");
+    },
+  });
+
+  const onJdDrop = useCallback((acceptedFiles: File[]) => {
+    setJdFile(acceptedFiles[0] ?? null);
+    setError(null);
+  }, []);
+
+  const {
+    getRootProps: getJdRootProps,
+    getInputProps: getJdInputProps,
+    isDragActive: isJdDragActive,
+  } = useDropzone({
+    onDrop: onJdDrop,
+    accept: {
+      "application/pdf": [".pdf"],
+      "application/msword": [".doc"],
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        [".docx"],
+      "text/plain": [".txt"],
+    },
+    maxFiles: 1,
+    multiple: false,
+    maxSize: 10 * 1024 * 1024,
+    onDropRejected: () => {
+      setError("JD file must be PDF, DOC, DOCX, or TXT up to 10MB.");
+    },
+  });
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-slate-950 text-slate-100">
-      <div className="pointer-events-none absolute inset-0">
-        <div className="absolute -left-20 top-8 h-72 w-72 rounded-full bg-indigo-500/25 blur-3xl" />
-        <div className="absolute right-0 top-28 h-80 w-80 rounded-full bg-purple-500/20 blur-3xl" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(129,140,248,0.14),transparent_42%),linear-gradient(180deg,rgba(15,23,42,0.7),rgba(2,6,23,1))]" />
-      </div>
+    <PageLayout className="min-h-screen bg-linear-to-br from-slate-50 via-white to-indigo-50/30">
+      <Navbar />
 
-      <main className="relative mx-auto w-full max-w-6xl px-6 py-10 md:px-10 md:py-14">
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: "easeOut" }}
-          className="mb-8 space-y-3"
-        >
-          <p className="text-xs font-semibold tracking-[0.18em] text-indigo-300 uppercase">
-            SkillGrid Onboarding
+      <div className="max-w-5xl mx-auto px-6 py-10">
+        <div className="mb-8">
+          <p className="mb-1 flex items-center gap-1 text-sm font-medium text-slate-500">
+            <span>Home</span>
+            <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            <span className="text-indigo-500">Analyze Skills</span>
           </p>
-          <h1 className="text-3xl font-semibold sm:text-4xl">
-            Upload Your Profile
+          <h1 className="text-3xl font-bold text-slate-900">
+            Analyze Your{" "}
+            <span className="bg-linear-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
+              Profile
+            </span>
           </h1>
-          <p className="max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">
-            Provide your resume and job description so SkillGrid can generate a
-            personalized, AI-powered onboarding pathway.
+          <p className="text-slate-600 mt-2 text-base">
+            Upload your resume and job description to generate a personalized
+            learning pathway.
           </p>
-        </motion.div>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <motion.div
-            initial={{ opacity: 0, y: 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: "easeOut", delay: 0.05 }}
-          >
-            <Card className="h-full border border-indigo-200/20 bg-slate-900/65 backdrop-blur">
-              <CardHeader>
-                <CardTitle className="text-slate-100">Resume Upload</CardTitle>
-                <CardDescription className="text-slate-300">
-                  Drag and drop your resume in PDF or DOCX format.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div
-                  {...getRootProps()}
-                  className={`cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-                    isDragReject
-                      ? "border-red-400/70 bg-red-500/10"
-                      : isDragActive
-                        ? "border-indigo-300 bg-indigo-500/10"
-                        : "border-indigo-200/35 bg-slate-950/70 hover:border-indigo-300/70"
-                  }`}
-                >
-                  <input {...getInputProps()} />
-                  <UploadCloud className="mx-auto mb-3 h-8 w-8 text-indigo-300" />
-                  <p className="text-sm font-medium text-slate-100">
-                    {isDragActive
-                      ? "Drop your resume here"
-                      : "Drag & drop resume, or click to browse"}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    Accepted: PDF, DOC, DOCX
-                  </p>
-                </div>
-
-                {resumeFile ? (
-                  <div className="rounded-lg border border-indigo-200/20 bg-slate-950/80 px-3 py-2 text-sm">
-                    <p className="font-medium text-slate-100">
-                      {resumeFile.name}
-                    </p>
-                    <p className="text-xs text-slate-400">
-                      {formatFileSize(resumeFile.size)}
-                    </p>
-                  </div>
-                ) : null}
-              </CardContent>
-            </Card>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 22 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: "easeOut", delay: 0.1 }}
-          >
-            <Card className="h-full border border-indigo-200/20 bg-slate-900/65 backdrop-blur">
-              <CardHeader>
-                <CardTitle className="text-slate-100">
-                  Job Description
-                </CardTitle>
-                <CardDescription className="text-slate-300">
-                  Upload the JD file or paste text for analysis.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Tabs
-                  value={jdTab}
-                  onValueChange={(value) =>
-                    setJdTab(value as "upload" | "paste")
-                  }
-                >
-                  <TabsList className="mb-4 bg-slate-800/80">
-                    <TabsTrigger value="upload">Upload JD File</TabsTrigger>
-                    <TabsTrigger value="paste">Paste JD Text</TabsTrigger>
-                  </TabsList>
-
-                  <TabsContent value="upload" className="space-y-3">
-                    <label
-                      htmlFor="jd-file"
-                      className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-200/35 bg-slate-950/70 px-4 py-4 text-sm text-slate-200 transition hover:border-indigo-300/70"
-                    >
-                      <FileText className="h-4 w-4" />
-                      <span>Choose JD file (PDF, DOC, DOCX, TXT)</span>
-                    </label>
-                    <input
-                      id="jd-file"
-                      type="file"
-                      className="hidden"
-                      accept=".pdf,.doc,.docx,.txt"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0] ?? null;
-                        setJdFile(file);
-                      }}
-                    />
-                    {jdFile ? (
-                      <div className="rounded-lg border border-indigo-200/20 bg-slate-950/80 px-3 py-2 text-sm">
-                        <p className="font-medium text-slate-100">
-                          {jdFile.name}
-                        </p>
-                        <p className="text-xs text-slate-400">
-                          {formatFileSize(jdFile.size)}
-                        </p>
-                      </div>
-                    ) : null}
-                  </TabsContent>
-
-                  <TabsContent value="paste" className="space-y-3">
-                    <Textarea
-                      value={jdText}
-                      onChange={(event) => setJdText(event.target.value)}
-                      placeholder="Paste the full job description here..."
-                      className="min-h-44 border-indigo-200/30 bg-slate-950/70 text-slate-100 placeholder:text-slate-400"
-                    />
-                  </TabsContent>
-                </Tabs>
-              </CardContent>
-            </Card>
-          </motion.div>
         </div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, ease: "easeOut", delay: 0.15 }}
-          className="mt-8 flex flex-col items-start gap-3"
-        >
-          <Button
-            type="button"
-            size="lg"
-            disabled={isSubmitting}
-            onClick={onAnalyzeSkills}
-            className="h-11 rounded-xl bg-indigo-500 px-6 text-sm font-semibold text-white shadow-lg shadow-indigo-500/30 hover:bg-indigo-400 disabled:bg-indigo-500/70"
-          >
-            {isSubmitting ? (
-              <span className="inline-flex items-center gap-2">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                AI is analyzing your profile...
-              </span>
-            ) : (
-              "Analyze Skills"
-            )}
-          </Button>
-        </motion.div>
-      </main>
+        {error && (
+          <div className="mb-6 bg-red-50 border border-red-200 rounded-xl px-5 py-4 flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+            <p className="text-red-700 text-sm">{error}</p>
+            <button
+              onClick={() => setError(null)}
+              className="ml-auto text-red-400 transition-all duration-200 hover:text-red-600"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
-      <Toaster position="top-right" richColors closeButton theme="dark" />
-    </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="rounded-xl border border-indigo-100 bg-white p-6 shadow-md shadow-indigo-50 transition-all duration-200 hover:shadow-lg">
+            <div className="-mx-6 -mt-6 mb-6 h-1 rounded-t-xl bg-linear-to-r from-indigo-500 to-violet-500" />
+            <div className="flex items-center gap-2 mb-4">
+              <span className="rounded-lg bg-indigo-100 p-2 text-indigo-600">
+                <FileText className="w-5 h-5" />
+              </span>
+              <h2 className="text-base font-semibold text-slate-900">
+                Your Resume
+              </h2>
+              <span className="ml-auto rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-700">
+                PDF / DOCX
+              </span>
+            </div>
+
+            {!resumeFile ? (
+              <div
+                {...getResumeRootProps()}
+                className={`cursor-pointer rounded-xl border-2 border-dashed p-10 text-center transition-all duration-200 ${
+                  isResumeDragActive
+                    ? "border-indigo-400 bg-indigo-50"
+                    : "border-indigo-200 bg-indigo-50/50 hover:border-indigo-400 hover:bg-indigo-50"
+                }`}
+              >
+                <input {...getResumeInputProps()} />
+                <span className="mx-auto w-fit rounded-xl bg-indigo-100 p-3 text-indigo-600">
+                  <Upload className="h-6 w-6" />
+                </span>
+                <p className="text-slate-700 font-semibold mt-3 text-sm">
+                  Drag & drop your resume
+                </p>
+                <p className="mt-1 text-xs font-medium text-indigo-500">
+                  or click to browse files
+                </p>
+                <p className="text-slate-500 text-xs mt-3">
+                  Supports PDF, DOCX up to 10MB
+                </p>
+              </div>
+            ) : (
+              <div className="border border-green-200 bg-green-50 rounded-xl p-4 flex items-center gap-3">
+                <CheckCircle className="w-6 h-6 text-green-500 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold text-slate-800 truncate">
+                    {resumeFile.name}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {(resumeFile.size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+                <button
+                  onClick={() => setResumeFile(null)}
+                  className="text-slate-400 transition-all duration-200 hover:text-red-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-indigo-100 bg-white p-6 shadow-md shadow-indigo-50 transition-all duration-200 hover:shadow-lg">
+            <div className="-mx-6 -mt-6 mb-6 h-1 rounded-t-xl bg-linear-to-r from-indigo-500 to-violet-500" />
+            <div className="flex items-center gap-2 mb-4">
+              <span className="rounded-lg bg-violet-100 p-2 text-violet-600">
+                <Briefcase className="w-5 h-5" />
+              </span>
+              <h2 className="text-base font-semibold text-slate-900">
+                Job Description
+              </h2>
+            </div>
+
+            <div className="flex bg-slate-100 rounded-lg p-1 mb-4">
+              <button
+                onClick={() => setActiveTab("paste")}
+                className={`flex-1 rounded-md py-1.5 text-sm font-medium transition-all duration-200 ${
+                  activeTab === "paste"
+                    ? "bg-white text-indigo-700 shadow-sm font-semibold"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                Paste Text
+              </button>
+              <button
+                onClick={() => setActiveTab("upload")}
+                className={`flex-1 rounded-md py-1.5 text-sm font-medium transition-all duration-200 ${
+                  activeTab === "upload"
+                    ? "bg-white text-indigo-700 shadow-sm font-semibold"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                Upload File
+              </button>
+            </div>
+
+            {activeTab === "paste" ? (
+              <textarea
+                value={jdText}
+                onChange={(e) => setJdText(e.target.value)}
+                placeholder="Paste the full job description here including role requirements, responsibilities, and qualifications..."
+                className="w-full min-h-55 resize-none rounded-xl border border-indigo-200 bg-white p-4 text-sm leading-relaxed text-slate-700 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              />
+            ) : !jdFile ? (
+              <div
+                {...getJdRootProps()}
+                className={`cursor-pointer rounded-xl border-2 border-dashed p-10 text-center transition-all duration-200 ${
+                  isJdDragActive
+                    ? "border-indigo-400 bg-indigo-50"
+                    : "border-indigo-200 bg-indigo-50/50 hover:border-indigo-400 hover:bg-indigo-50"
+                }`}
+              >
+                <input {...getJdInputProps()} />
+                <span className="mx-auto w-fit rounded-xl bg-indigo-100 p-3 text-indigo-600">
+                  <Upload className="h-6 w-6" />
+                </span>
+                <p className="text-slate-700 font-semibold mt-3 text-sm">
+                  Drag & drop your JD file
+                </p>
+                <p className="mt-1 text-xs font-medium text-indigo-500">
+                  or click to browse files
+                </p>
+                <p className="text-slate-500 text-xs mt-3">
+                  Supports PDF, DOC, DOCX, TXT up to 10MB
+                </p>
+              </div>
+            ) : (
+              <div className="border border-green-200 bg-green-50 rounded-xl p-4 flex items-center gap-3">
+                <CheckCircle className="w-6 h-6 text-green-500 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold text-slate-800 truncate">
+                    {jdFile.name}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {(jdFile.size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+                <button
+                  onClick={() => setJdFile(null)}
+                  className="text-slate-400 transition-all duration-200 hover:text-red-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-8 flex flex-col items-center gap-3">
+          <button
+            onClick={handleSubmit}
+            disabled={isLoading || !resumeFile || (!jdText.trim() && !jdFile)}
+            className="flex items-center gap-2 rounded-xl bg-linear-to-r from-indigo-600 to-violet-600 px-10 py-3.5 text-base font-semibold text-white shadow-lg shadow-indigo-200 transition-all duration-200 hover:from-indigo-700 hover:to-violet-700 hover:shadow-lg hover:shadow-indigo-300 disabled:cursor-not-allowed disabled:from-slate-300 disabled:to-slate-300"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" />
+                SkillGrid AI is analyzing your profile...
+              </>
+            ) : (
+              "Generate Learning Pathway →"
+            )}
+          </button>
+          <p className="flex items-center gap-1.5 text-xs text-slate-500">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+            Your data is processed securely and not stored permanently
+          </p>
+        </div>
+      </div>
+    </PageLayout>
   );
 }
