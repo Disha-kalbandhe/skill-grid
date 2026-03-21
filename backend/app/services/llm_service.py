@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 from typing import Any
 
 from dotenv import load_dotenv
@@ -9,7 +11,35 @@ from langchain_groq import ChatGroq
 
 load_dotenv()
 
-llm = ChatGroq(model="llama-3.3-70b-versatile", temperature=0.1)
+PRIMARY_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+FALLBACK_MODEL = os.getenv("GROQ_FALLBACK_MODEL", "llama-3.1-8b-instant")
+
+llm = ChatGroq(model=PRIMARY_MODEL, temperature=0.1)
+fallback_llm = (
+    ChatGroq(model=FALLBACK_MODEL, temperature=0.1)
+    if FALLBACK_MODEL and FALLBACK_MODEL != PRIMARY_MODEL
+    else None
+)
+
+
+def _is_rate_limited_error(message: str) -> bool:
+    lowered = (message or "").lower()
+    return (
+        "rate limit" in lowered
+        or "rate_limit_exceeded" in lowered
+        or "tokens per day" in lowered
+        or "429" in lowered
+    )
+
+
+def _friendly_rate_limit_message(raw_message: str) -> str:
+    wait_match = re.search(r"try again in\s+([^\.,]+)", raw_message, flags=re.IGNORECASE)
+    wait_hint = f" Try again in {wait_match.group(1).strip()}." if wait_match else ""
+    return (
+        "Groq API daily token limit reached for the selected model."
+        f"{wait_hint}"
+        " You can wait for reset, switch to a smaller model, or upgrade your Groq plan."
+    )
 
 
 def clean_llm_json(raw: str) -> str:
@@ -52,19 +82,40 @@ def _invoke_raw_content(system_prompt: str, human_prompt: str, variables: dict[s
             ("human", "{human_prompt}"),
         ]
     )
-    chain = prompt | llm
-
     payload = {
         "system_prompt": system_prompt,
         "human_prompt": _render_human_prompt(human_prompt, variables),
     }
-    response = chain.invoke(payload)
-    content = response.content
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "".join(str(item) for item in content)
-    return str(content)
+
+    def _invoke_with(model: ChatGroq) -> str:
+        chain = prompt | model
+        response = chain.invoke(payload)
+        content = response.content
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "".join(str(item) for item in content)
+        return str(content)
+
+    try:
+        return _invoke_with(llm)
+    except Exception as primary_exc:
+        primary_message = str(primary_exc)
+        if fallback_llm is not None and _is_rate_limited_error(primary_message):
+            try:
+                print(
+                    f"Primary Groq model '{PRIMARY_MODEL}' rate-limited. Retrying with fallback '{FALLBACK_MODEL}'."
+                )
+                return _invoke_with(fallback_llm)
+            except Exception as fallback_exc:
+                fallback_message = str(fallback_exc)
+                if _is_rate_limited_error(fallback_message):
+                    raise ValueError(_friendly_rate_limit_message(fallback_message)) from fallback_exc
+                raise
+
+        if _is_rate_limited_error(primary_message):
+            raise ValueError(_friendly_rate_limit_message(primary_message)) from primary_exc
+        raise
 
 
 def extract_skills_from_resume(resume_text: str) -> dict[str, Any]:
