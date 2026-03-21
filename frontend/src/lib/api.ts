@@ -94,12 +94,19 @@ function mapPathway(pathway: BackendLearningPathway): LearningPathway {
   };
 }
 
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+const isLoopbackApiUrl =
+  !!configuredApiUrl && /localhost|127\.0\.0\.1/i.test(configuredApiUrl);
+
+const resolvedApiBaseUrl =
+  process.env.NODE_ENV === "development"
+    ? configuredApiUrl || "http://localhost:8000"
+    : configuredApiUrl && !isLoopbackApiUrl
+      ? configuredApiUrl
+      : "https://skillgrid-backend.onrender.com";
+
 const api = axios.create({
-  baseURL:
-    process.env.NEXT_PUBLIC_API_URL ||
-    (process.env.NODE_ENV === "development"
-      ? "http://localhost:8000"
-      : "https://skillgrid-backend.onrender.com"),
+  baseURL: resolvedApiBaseUrl,
   headers: {
     "Content-Type": "application/json",
   },
